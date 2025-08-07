@@ -1,0 +1,118 @@
+---
+title: "Task 2"
+author: "Duong Son"
+date: "2025-08-01"
+output: html_document
+---
+
+# Task 2
+
+## 1. Task 2D
+
+### 1.1 Load Packages
+
+Load the necessary libraries for data analysis and processing. The `tidyverse` and `tidyr` packages provide comprehensive tools for manipulating data frames, enabling efficient data handling and statistical computation.
+
+```{r}
+library(tidyverse)
+library(tidyr)
+```
+
+### 1.2 Load data
+
+Proceed to read the `diabetes.csv` file, which contains medical record information of patients, used for analyzing factors related to diabetes.
+
+```{r}
+diabetes_data <- read.csv("../data/diabetes.csv" , header = TRUE)
+head(diabetes_data)
+```
+
+### 1.3 Summary Statistics
+
+Calculate basic statistical indicators (mean, median, standard deviation, variance) for each numeric column in the dataset.
+
+```{r}
+summary_stats <- diabetes_data %>%
+  summarise(across(where(is.numeric),
+                   list(
+                     Mean = ~round(mean(.x, na.rm = TRUE), 2),
+                     Median = ~round(median(.x, na.rm = TRUE), 2),
+                     SD = ~round(sd(.x, na.rm = TRUE), 2),
+                     Variance = ~round(var(.x, na.rm = TRUE), 2)
+                   ),
+                   .names = "{.col}_{.fn}")) %>%
+  pivot_longer(everything(),
+               names_to = c("Variable", ".value"),
+               names_sep = "_")
+
+print(summary_stats)
+```
+
+These metrics provide an overview of the distribution, central tendency, and variability of each variable, helping to detect anomalies.
+
+### 1.4 Histogram for each numerical column (before cleaning)
+
+```{r}
+num_cols <- sapply(diabetes_data, is.numeric)
+
+for(colname in names(diabetes_data)) {
+  hist(diabetes_data[[colname]],
+       main = paste("Bar chart:", colname, "before cleaning"),
+       xlab = paste("Categorical:" ,colname),
+       col = "#66CDAA",
+       border = "black")
+}
+```
+
+Histograms offer a visual understanding of the data distribution, allowing the identification of outliers, anomalies, or data skewness. This is an important step to assess data quality before processing.
+
+**Comment:**
+
+Through the initial summary statistics and histograms, it is apparent that some variables have many zero values or abnormal distributions. This suggests that the data may contain missing or unrealistic values that need to be cleaned before further analysis.
+
+# 2. Task 2E
+
+## 2.1 Check values in each column
+
+Check each column to detect missing values (NA), zero values, or negative values. This helps to identify and quantify invalid data points that need to be handled or replaced.
+
+```{r}
+colSums(is.na(diabetes_data))
+num_cols <- sapply(data, is.numeric)
+sapply(diabetes_data[, num_cols], function(x) sum(x == 0, na.rm = TRUE))
+sapply(diabetes_data[, num_cols], function(x) sum(x < 0, na.rm = TRUE))
+summary(diabetes_data)
+```
+
+## 2.2 Data cleaning
+
+Clean the data by replacing invalid values (0 or NA) in relevant columns (Pregnancies,Glucose, BloodPressure, SkinThickness, Insulin, BMI, DiabetesPedigreeFunction, Age) with the median of valid values for each respective column.
+
+```{r}
+cols_to_clean <- c("Glucose", "BloodPressure", "SkinThickness", "Insulin", "BMI")
+
+for (col in cols_to_clean) {
+  median_value <- median(diabetes_data[[col]][diabetes_data[[col]] != 0 & !is.na(diabetes_data[[col]])])
+  diabetes_data[[col]][diabetes_data[[col]] == 0 | is.na(diabetes_data[[col]])] <- median_value
+}
+
+diabetes_data_cleaned <- diabetes_data %>% select(-Outcome, -Pregnancies, -Age, -DiabetesPedigreeFunction)
+```
+
+## 2.3 Histogram for each numerical column (after cleaning)
+
+```{r}
+for(colname in names(diabetes_data_cleaned)) {
+  hist(diabetes_data_cleaned[[colname]],
+       main = paste("Bar Chart:", colname, "after cleaning"),
+       xlab = paste("Categorical:" ,colname),
+       col = "#FFD966",
+       border = "black")
+}
+```
+
+Comparing histograms before and after cleaning shows changes in the data distribution and a clear improvement in data quality by removing abnormal values.
+
+Comment:
+
+After cleaning, the number of unreasonable values (0/NA) in the main variables has been replaced, and the histograms now reflect a more realistic and accurate distribution. This improves the reliability of diabetes analysis and ensures that the results are not affected by erroneous data.

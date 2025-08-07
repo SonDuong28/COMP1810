@@ -1,0 +1,10 @@
+"Variable","ZeroCount","OutlierCount"
+"Age",0,9
+"BloodPressure",35,14
+"BMI",11,8
+"DiabetesPedigreeFunction",0,29
+"Glucose",5,0
+"Insulin",374,24
+"Outcome",0,0
+"Pregnancies",0,4
+"SkinThickness",227,3

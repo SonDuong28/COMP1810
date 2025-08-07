@@ -1,0 +1,414 @@
+---
+title: "Task 1"
+author: "Duong Son"
+date: "2025-07-31"
+output: html_document
+---
+
+# Task 1
+
+## 1. Install and load libraries
+
+First, it is necessary to install the packages used for drawing heatmaps and correlation matrices.
+
+```{r}
+install.packages("ggcorrplot")
+install.packages("GGally")
+```
+
+Upload the libraries for processing, analysis, and visualization, as well as supporting data reshaping and displaying tables, exporting results.
+
+```{r}
+library(tidyverse)
+library(lubridate)
+library(ggplot2)
+library(ggcorrplot)
+library(GGally)
+library(reshape2)
+library(knitr)
+library(scales)
+```
+
+These libraries make code more concise and save manual handling time when working with various data tables, large datasets, or multi-dimensional analysis.
+
+## 2. Read web analytics dataset
+
+Read the dataset file as a basis for all analysis, cleaning, and aggregation steps in the following steps.
+
+```{r}
+web_data <- read_csv2("../data/Web Analytic_Dataset.csv")
+```
+
+## 3. Remove percentage symbols
+
+Remove the `%` symbol from ratio columns `Bounce Rate`, `Conversion Rate (%)`, then convert to numeric type.
+
+```{r}
+web_data$`Bounce Rate` <- as.numeric(gsub("%", "", web_data$`Bounce Rate`))
+web_data$`Conversion Rate (%)` <- as.numeric(gsub("%", "", web_data$`Conversion Rate (%)`))
+```
+
+If the `%` is kept, the application will treat it as a string and cannot sum, subtract, calculate average or correlation. It is mandatory to convert to numbers for mathematical operations, plotting, and comparison.
+
+## 4. Clean the data
+
+Convert metric columns to numeric and remove commas/periods if present.
+
+```{r}
+num_cols <- c("Users", "New Users", "Sessions", "Pageviews", 
+                   "Transactions", "Revenue", "Quantity Sold")
+web_data <- web_data %>%
+mutate(across(all_of(num_cols), ~ as.numeric(gsub("[,.]", "", .))))
+```
+
+Cleaning ensures analysis results are accurate and prevents NA errors.
+
+## 5. Convert session duration to seconds
+
+```{r}
+web_data$`Avg. Session Duration` <- as.character(web_data$`Avg. Session Duration`)
+
+duration_to_seconds <- function(time_str) {
+  sapply(strsplit(time_str, ":"), function(x) {
+    x <- as.numeric(x)
+    if (length(x) == 3) x[1]*3600 + x[2]*60 + x[3]
+    else if (length(x) == 2) x[1]*60 + x[2]
+    else if (length(x) == 1) x[1]
+    else NA
+  })
+}
+
+web_data$`Avg. Session Duration` <- duration_to_seconds(web_data$`Avg. Session Duration`)
+```
+
+Comparative analysis, plotting, or calculating the average session duration all require numeric format. If kept as a string, it cannot be compared or aggregated.
+
+## 6. Detect and handle missing values in Conversion Rate (%)
+
+Replacing missing values (NA) in the `Conversion Rate (%)` column with the average of each `Source / Medium` group helps ensure that there are no missing data during analysis. This way, calculations such as averages, aggregations, and chart plotting will not be skewed or result in errors due to missing data.
+
+```{r}
+web_data <- web_data %>%
+  group_by(`Source / Medium`) %>%
+  mutate(`Conversion Rate (%)` = ifelse(
+    is.na(`Conversion Rate (%)`),
+    mean(`Conversion Rate (%)`, na.rm = TRUE),
+    `Conversion Rate (%)`
+  )) %>%
+  ungroup()
+```
+
+# Task 1A
+
+## 1. Total Revenue of Source / Medium
+
+Total revenue is calculated from the data for each `Source / Medium` and then sorted in descending order.
+
+```{r}
+source_year_revenue <- web_data %>%
+ group_by(`Source / Medium`) %>%
+ summarise(TotalRevenue = sum(Revenue, na.rm = TRUE)) %>%
+ arrange(desc(TotalRevenue)) %>%
+print(source_year_revenue)
+```
+
+The aggregated revenue by traffic source (Source / Medium) shows that revenue is mainly concentrated in certain sources.
+
+## 2. Display the top 3 Source/Medium for each year
+
+To determine the top three sources generating the highest revenue each year, the data is grouped by year and Source/Medium, then total revenue is calculated and the top three sources are selected for each year.
+
+```{r}
+top3_sources_year <- web_data %>%
+  group_by(Year, `Source / Medium`) %>%
+  summarise(TotalRevenue = sum(Revenue, na.rm = TRUE)) %>%
+  arrange(Year, desc(TotalRevenue)) %>%
+  group_by(Year) %>%
+  slice_max(TotalRevenue, n = 3)
+```
+
+## 3. Show top 3 source each year
+
+The `kable` below details the top three sources with the highest revenue for each year.
+
+```{r}
+kable(top3_sources_year,caption = "Top 3 Sources per Year",align = "ccc")
+```
+
+## 4. Bar chart: Top 3 sources each year
+
+The chart below shows the revenue of the top three sources for each year, helping to evaluate the difference in revenue between sources.
+
+```{r}
+ggplot(top3_sources_year, aes(x = `Source / Medium`, y = TotalRevenue , fill = `Source / Medium`)) +
+  geom_col() +
+  geom_text(aes(label = TotalRevenue),
+            vjust = -0.3, size = 3.5) +
+  facet_wrap(~ Year) +
+  labs(
+    title = "Top 3 Sources and Revenue Each Year",
+    x = "Source",
+    y = "Revenue"
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold")) +
+  scale_fill_manual(values = c("A" = "#A3C7E7","B" = "#B7E1CD","S" = "#FFF6A5"))
+```
+
+By observation, source "A" always stands out, especially with strong growth in 2020. Sources "B" and "S" also contribute, but their revenue fluctuates year by year.
+
+**Comment:**
+
+Based on the table/total revenue by each traffic source (Source/Medium) above, it can be seen that sources such as \\[A/B/S] contribute the highest revenue for the website in the analyzed years. The bar chart above shows the difference in revenue among the sources and also demonstrates the change over the years. Tracking revenue by each source helps the business focus investment on effective channels and reevaluate low-performing ones to optimize marketing costs.
+
+## Task 1B
+
+## 1. Aggregate data of users and new users devices for website access
+
+Aggregate the total number of `Users` and `New Users`, and sessions (Sessions) for each source.
+
+```{r}
+summary_source <- web_data %>%
+  group_by(`Source / Medium`) %>%
+  summarise(
+    Total_Users = sum(Users, na.rm = TRUE),
+    Total_New_Users = sum(`New Users`, na.rm = TRUE),
+    Total_Sessions = sum(Sessions, na.rm = TRUE),
+  ) %>%
+  arrange(desc(Total_Users))
+print(summary_source)
+```
+
+### 1.1 User and new user website access summary
+
+Aggregate the metrics for `User`, `New_User`, and `Total_Sessions` by each `Source/Medium`. This separation helps clearly identify the two metrics for each category, making comparisons simpler
+
+#### 1.1.1 Total User by Source / Medium
+
+```{r}
+User <- web_data %>%
+  group_by(`Source / Medium`) %>%
+  summarise(
+    Total_Users = sum(Users, na.rm = TRUE),
+    Total_Sessions = sum(Sessions, na.rm = TRUE),
+  ) %>%
+  arrange(desc(Total_Users))
+print(User)
+```
+
+#### 1.1.2 Total New User by Source / Medium
+
+```{r}
+New_User <- web_data %>%
+  group_by(`Source / Medium`) %>%
+  summarise(
+    Total_New_Users = sum(`New Users`, na.rm = TRUE),
+    Total_Sessions = sum(Sessions, na.rm = TRUE),
+  ) %>%
+  arrange(desc(Total_New_Users))
+print(New_User)
+```
+
+### 1.2 Bar chart: Number of Users and New Users by Device Category
+
+The chart below shows the `Total_Users` accessing the website from each different `Source/Medium`, sorted in descending order.
+
+```{r}
+ggplot(User, aes(x = reorder(`Source / Medium`, Total_Users), y = Total_Users)) +
+  geom_col(fill = "#BAE1FF") +
+  coord_flip() +
+  labs(title = "Total Users by Device Category",
+       x = "Device Category",
+       y = "Total Users") +
+  theme_minimal()
+```
+
+The chart below shows the `Total_New_Users` accessing the website from each different `Source/Medium`, sorted in descending order.
+
+```{r}
+ggplot(New_User, aes(x = reorder(`Source / Medium`, Total_New_Users), y = Total_New_Users)) +
+  geom_col(fill = "#BAE1FF") +
+  coord_flip() +
+  labs(title = "Total New Users by Device Category",
+       x = "Device Category",
+       y = "Total Users") +
+  theme_minimal() +
+scale_y_continuous(labels = comma)
+```
+
+## 2. Average conversion rate by device, year, and month
+
+The following analysis helps evaluate the average conversion rate for each `Source/Medium` by year and month. This aggregation helps to detect trends or periods when the `Conversion Rate (%)` is high, and also compares conversion effectiveness among different sources within the same period.
+
+```{r}
+conversion_summary <- web_data %>%
+  group_by(`Source / Medium`, Year, `Month of the year`) %>%
+  summarise(
+    Avg_Conversion_Rate = mean(`Conversion Rate (%)`, na.rm = TRUE),
+    Total_Revenue = sum(Revenue, na.rm = TRUE)
+    )%>%
+  ungroup() %>%
+  mutate(
+  year_month = sprintf("%d-%02d", as.integer(Year), as.integer(`Month of the year`))
+)
+print(conversion_summary)
+```
+
+### 2.1 Bar chart: Conversion Rate by Device, Year, and Month
+
+The chart below displays the average `Conversion Rate (%)` of each `Source/ Medium` by month and year. Each color represents a different source or device, making it easy to compare conversion performance over time.
+
+```{r}
+ggplot(conversion_summary, aes(x = year_month, y = Avg_Conversion_Rate, fill = `Source / Medium`)) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Conversion Rate by Source over Time",
+    x = "Year-Month",
+    y = "Average Conversion Rate (%)",
+    fill = "Source"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+**Comment:**
+
+Statistics on the number of Users and New Users by Source/Medium indicate that sources such as A, B, and S not only generate high revenue but also attract a significant number of new users to the website. The bar chart clearly demonstrates the disparity among different channels. By aggregating Users and New Users, businesses can easily identify which channels drive the most traffic without having to compare each metric separately. Analyzing the average Conversion Rate (%) by source, year, and month helps businesses pinpoint periods of effective conversion. In summary, closely monitoring the number of users, new users, sessions, and conversion rates by traffic source and over time provides a critical foundation for businesses to evaluate the effectiveness of each channel.
+
+# Task 1C
+
+## 1. Select the relevant columns and calculate the correlation matrix.
+
+Columns including `Bounce Rate`, `Conversion Rate (%)`, `Transactions` and `Revenue` are selected to calculate the correlation matrix. This helps determine the degree of association between each pair of variables.
+
+```{r}
+metrics <- web_data %>%
+  select(`Bounce Rate`, `Conversion Rate (%)`, Transactions, Revenue) %>%
+  drop_na()
+corr_matrix <- cor(metrics, use = "complete.obs")
+print(round(corr_matrix, 2))
+```
+
+### 1.2 Correlation Matrix Heatmap
+
+The heatmap below visually represents the correlation coefficients among the metrics: `Bounce Rate`, `Conversion Rate (%)`, `Transactions`, and `Revenue`.
+
+```{r}
+ggcorrplot(corr_matrix,
+           type = "full",
+           lab = TRUE, 
+           lab_size = 4,
+           colors = c("#FFF6A5", "#FFFFFF", "#A3C7E7"), 
+           ggtheme = theme_minimal()) +
+  theme(plot.margin = margin(0, 0, 0, 0))
+```
+
+**Result:**
+
+Bounce Rate and Conversion Rate: Strong negative correlation (-0.47), meaning that when bounce rate increases, conversion rate decreases.
+
+Transactions and Revenue: Very strong positive correlation (0.98), indicating that transactions and revenue are almost perfectly correlated.
+
+Conversion Rate with Transactions and Revenue: Both have moderate positive correlation (\\\~0.3).
+
+Bounce Rate with Transactions and Revenue: Almost no correlation (0.04).
+
+This analysis helps businesses determine that they should focus on reducing bounce rate and increasing conversion rate to positively impact transactions and revenue.S
+
+## 3.1 Bounce Rate and Conversion Rate.
+
+```{r}
+ggplot(metrics, aes(x = `Bounce Rate`, y = `Conversion Rate (%)`)) +
+  geom_point(color = "#FFB570") +  
+  geom_smooth(method = "lm", se = FALSE, color = "black") +
+  labs(title = "Bounce Rate and Conversion Rate",
+       x = "Bounce Rate",
+       y = "Conversion Rate (%)") +
+  theme_minimal()
+```
+
+The downward trend line shows that when bounce rate increases, `Conversion rate (%)` drops significantly. When users visit the website and leave immediately (high `Bounce Rate`), the chance of converting them to customers is low. This highlights the importance of improving user experience and engagement to increase conversions.
+
+## 3.2 Bounce Rate and Transactions
+
+This plot shows the relationship between `Bounce Rate` and the number of `Transactions`.
+
+```{r}
+ggplot(metrics, aes(x = `Bounce Rate`, y = Transactions)) +
+  geom_point(color = "#7EC8E3") +  
+  geom_smooth(method = "lm", se = FALSE, color = "black") +
+  labs(title = "Bounce Rate and Transactions",
+       x = "Bounce Rate",
+       y = "Transactions") +
+  theme_minimal()
+```
+
+Regardless of whether the `Bounce Rate` is high or low, the number of `Transactions` fluctuates greatly without a specific pattern. This suggests that besides `Bounce Rate`, there are many other factors affecting the number of transactions.
+
+## 3.3 Bounce Rate and Revenue
+
+This plot below shows the relationship between `Bounce Rate (%)` and `Revenue`.
+
+```{r}
+ggplot(metrics, aes(x = `Bounce Rate`, y = Revenue)) +
+  geom_point(color = "#FF8C94") +  
+  geom_smooth(method = "lm", se = FALSE, color = "black") +
+  labs(title = "Bounce Rate vs Revenue",
+       x = "Bounce Rate",
+       y = "Revenue") +
+  theme_minimal()
+```
+
+The trend line is almost flat, indicating no clear correlation between these two variables. Although bounce rate reflects the exit rate, its impact on total revenue is negligible in this dataset. The business should focus on other indicators to improve revenue.
+
+## 3.4 Conversion Rate (%) and Transactions
+
+The plot below illustrates the relationship between `Conversion Rate (%)` and the number of `Transactions`.
+
+```{r}
+ggplot(metrics, aes(x = `Conversion Rate (%)`, y = Transactions)) +
+  geom_point(color = "#FFD966") +  
+  geom_smooth(method = "lm", se = FALSE, color = "black") +
+  labs(title = "Conversion Rate and Transactions",
+       x = "Conversion Rate (%)",
+       y = "Transactions") +
+  theme_minimal()
+```
+
+The upward trend line shows a clear increase between the two variables. When the `Conversion Rate (%)` increases, the number of `Transactions` also tends to increase. This confirms the crucial role of optimizing conversion rate to boost successful transactions on the website.
+
+## 3.5 Conversion Rate (%) and Revenue
+
+This plot shows the relationship between `Conversion Rate (%)` and `Revenue`.
+
+```{r}
+ggplot(metrics, aes(x = `Conversion Rate (%)`, y = Revenue)) +
+  geom_point(color = "#B39EB5") +  
+  geom_smooth(method = "lm", se = FALSE, color = "black") +
+  labs(title = "Conversion Rate and Revenue",
+       x = "Conversion Rate (%)",
+       y = "Revenue") +
+  theme_minimal()
+```
+
+The upward trend line shows that when the `Conversion Rate (%)` increases, revenue also increases. Increasing the `Conversion Rate (%)` is one of the key factors for businesses to increase `Revenue` most effectively. Businesses should prioritize solutions to improve website `Conversion rates (%)`.
+
+## 3.6 Transactions and Revenue
+
+The plot below shows the relationship between the number of `Transactions` and `Revenue`.
+
+```{r}
+ggplot(metrics, aes(x = `Transactions`, y = Revenue)) +
+  geom_point(color = "#66CDAA") +  
+  geom_smooth(method = "lm", se = FALSE, color = "black") +
+  labs(title = "Transactions and Revenue",
+       x = "Transaction",
+       y = "Revenue") +
+  theme_minimal()
+```
+
+The trend line increases sharply and is almost linear, indicating a very tight relationship between the two variables. An increase in the number of `Transactions` leads to a strong increase in `Revenue`, indicating that these two variables are closely related. Promoting the number of `Transactions` is a direct solution to increase business `Revenue`.
+
+**Comment:**
+
+The correlation matrix and scatter plots help clarify the relationships among key metrics such as Bounce Rate, Conversion Rate, Transactions, and Revenue. The clear negative correlation between Bounce Rate and Conversion Rate indicates that when the bounce rate increases, the conversion rate tends to decrease, which is entirely consistent with business reality. In contrast, Transactions and Revenue have an almost perfect correlation, demonstrating that an increase in the number of transactions strongly drives up revenue. This analysis helps businesses identify which factors should be prioritized.
